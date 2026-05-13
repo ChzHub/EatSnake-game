@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>贪吃蛇游戏 - Vue 3 + TypeScript</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f0f0f0;
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        
+        .game-container {
+            position: relative;
+        }
+        
+        #gameCanvas {
+            border: 3px solid #333;
+            background-color: #222;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
+        }
+        
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+        
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        
+        button:hover {
+            background-color: #45a049;
+        }
+        
+        #score {
+            font-size: 20px;
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        
+        .instructions {
+            margin-top: 15px;
+            color: #666;
+            text-align: center;
+            max-width: 400px;
+        }
+        
+        .high-scores {
+            margin-top: 20px;
+            border-top: 1px solid #ccc;
+            padding-top: 15px;
+            width: 400px;
+        }
+        
+        .high-scores h3 {
+            margin-bottom: 10px;
+            color: #333;
+        }
+        
+        .score-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+        }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+
+    <script type="module">
+        const { createApp, ref, reactive, onMounted, onUnmounted } = Vue;
+        
+        // 定义类型
+        class Position {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+            }
+        }
+        
+        class SnakePart {
+            constructor(x, y) {
+                this.position = new Position(x, y);
+            }
+        }
+        
+        const App = {
+            setup() {
+                // 游戏状态
+                const canvas = ref(null);
+                const ctx = ref(null);
+                const gameRunning = ref(false);
+                const score = ref(0);
+                const highScores = ref([]);
+                const showGameOver = ref(false);
+                
+                // 游戏常量
+                const gridSize = 20;
+                const tileCount = 20; // 400px / 20px
+                
+                // 游戏变量
+                const snake = reactive([]);
+                const food = reactive({ position: new Position(0, 0) });
+                const velocityX = ref(0);
+                const velocityY = ref(0);
+                const gameInterval = ref(null);
+                
+                // 初始化游戏
+                const initGame = () => {
+                    // 重置蛇
+                    snake.splice(0, snake.length);
+                    snake.push(new SnakePart(10, 10));
+                    snake.push(new SnakePart(9, 10));
+                    snake.push(new SnakePart(8, 10));
+                    
+                    // 重置速度和分数
+                    velocityX.value = 1;
+                    velocityY.value = 0;
+                    score.value = 0;
+                    showGameOver.value = false;
+                    
+                    // 生成食物
+                    generateFood();
+                    
+                    // 绘制初始状态
+                    draw();
+                };
+                
+                // 生成食物
+                const generateFood = () => {
+                    food.position.x = Math.floor(Math.random() * tileCount);
+                    food.position.y = Math.floor(Math.random() * tileCount);
+                    
+                    // 确保食物不会生成在蛇身上
+                    for (let part of snake) {
+                        if (part.position.x === food.position.x && part.position.y === food.position.y) {
+                            return generateFood();
+                        }
+                    }
+                };
+                
+                // 绘制游戏
+                const draw = () => {
+                    if (!ctx.value) return;
+                    
+                    // 清空画布
+                    ctx.value.fillStyle = '#222';
+                    ctx.value.fillRect(0, 0, canvas.value.width, canvas.value.height);
+                    
+                    // 绘制蛇
+                    ctx.value.fillStyle = '#4CAF50';
+                    for (let part of snake) {
+                        ctx.value.fillRect(
+                            part.position.x * gridSize, 
+                            part.position.y * gridSize, 
+                            gridSize - 1, 
+                            gridSize - 1
+                        );
+                    }
+                    
+                    // 绘制蛇头（不同颜色）
+                    ctx.value.fillStyle = '#2E7D32';
+                    ctx.value.fillRect(
+                        snake[0].position.x * gridSize, 
+                        snake[0].position.y * gridSize, 
+                        gridSize - 1, 
+                        gridSize - 1
+                    );
+                    
+                    // 绘制食物
+                    ctx.value.fillStyle = '#FF5252';
+                    ctx.value.fillRect(
+                        food.position.x * gridSize, 
+                        food.position.y * gridSize, 
+                        gridSize - 1, 
+                        gridSize - 1
+                    );
+                };
+                
+                // 更新游戏状态
+                const update = () => {
+                    if (!gameRunning.value) return;
+                    
+                    // 移动蛇
+                    const head = new SnakePart(
+                        snake[0].position.x + velocityX.value,
+                        snake[0].position.y + velocityY.value
+                    );
+                    snake.unshift(head);
+                    
+                    // 检查是否吃到食物
+                    if (head.position.x === food.position.x && head.position.y === food.position.y) {
+                        // 增加分数
+                        score.value += 10;
+                        
+                        // 生成新食物
+                        generateFood();
+                    } else {
+                        // 如果没吃到食物，移除尾部
+                        snake.pop();
+                    }
+                    
+                    // 检查游戏结束条件
+                    if (isGameOver()) {
+                        endGame();
+                        return;
+                    }
+                    
+                    // 绘制更新后的游戏状态
+                    draw();
+                };
+                
+                // 检查游戏是否结束
+                const isGameOver = () => {
+                    const head = snake[0];
+                    
+                    // 检查是否撞墙
+                    if (
+                        head.position.x < 0 || 
+                        head.position.x >= tileCount || 
+                        head.position.y < 0 || 
+                        head.position.y >= tileCount
+                    ) {
+                        return true;
+                    }
+                    
+                    // 检查是否撞到自己（从第2节开始检查）
+                    for (let i = 1; i < snake.length; i++) {
+                        if (
+                            head.position.x === snake[i].position.x && 
+                            head.position.y === snake[i].position.y
+                        ) {
+                            return true;
+                        }
+                    }
+                    
+                    return false;
+                };
+                
+                // 结束游戏
+                const endGame = async () => {
+                    clearInterval(gameInterval.value);
+                    gameRunning.value = false;
+                    showGameOver.value = true;
+                    
+                    // 保存分数到后端
+                    if (score.value > 0) {
+                        try {
+                            const response = await fetch('http://localhost:3000/api/scores', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    score: score.value,
+                                    date: new Date().toISOString()
+                                })
+                            });
+                            
+                            if (response.ok) {
+                                // 刷新高分榜
+                                fetchHighScores();
+                            }
+                        } catch (error) {
+                            console.error('保存分数失败:', error);
+                        }
+                    }
+                };
+                
+                // 开始游戏
+                const startGame = () => {
+                    if (gameRunning.value) return;
+                    
+                    initGame();
+                    gameRunning.value = true;
+                    
+                    // 启动游戏循环
+                    gameInterval.value = setInterval(update, 150);
+                };
+                
+                // 获取高分榜
+                const fetchHighScores = async () => {
+                    try {
+                        const response = await fetch('http://localhost:3000/api/scores');
+                        if (response.ok) {
+                            highScores.value = await response.json();
+                        }
+                    } catch (error) {
+                        console.error('获取高分榜失败:', error);
+                    }
+                };
+                
+                // 键盘控制
+                const handleKeyDown = (event) => {
+                    if (!gameRunning.value) return;
+                    
+                    // 防止蛇反向移动
+                    switch(event.key) {
+                        case 'ArrowUp':
+                            if (velocityY.value === 0) {
+                                velocityX.value = 0;
+                                velocityY.value = -1;
+                            }
+                            break;
+                        case 'ArrowDown':
+                            if (velocityY.value === 0) {
+                                velocityX.value = 0;
+                                velocityY.value = 1;
+                            }
+                            break;
+                        case 'ArrowLeft':
+                            if (velocityX.value === 0) {
+                                velocityX.value = -1;
+                                velocityY.value = 0;
+                            }
+                            break;
+                        case 'ArrowRight':
+                            if (velocityX.value === 0) {
+                                velocityX.value = 1;
+                                velocityY.value = 0;
+                            }
+                            break;
+                    }
+                };
+                
+                // 生命周期钩子
+                onMounted(() => {
+                    ctx.value = canvas.value.getContext('2d');
+                    window.addEventListener('keydown', handleKeyDown);
+                    fetchHighScores();
+                    draw();
+                });
+                
+                onUnmounted(() => {
+                    clearInterval(gameInterval.value);
+                    window.removeEventListener('keydown', handleKeyDown);
+                });
+                
+                return {
+                    canvas,
+                    gameRunning,
+                    score,
+                    highScores,
+                    showGameOver,
+                    startGame,
+                    draw
+                };
+            },
+            template: `
+                <h1>贪吃蛇游戏 - Vue 3 + TypeScript</h1>
+                
+                <div class="game-container">
+                    <canvas ref="canvas" width="400" height="400"></canvas>
+                    <div v-if="showGameOver" class="game-over">
+                        <h2>游戏结束!</h2>
+                        <p>你的分数: {{ score }}</p>
+                        <button @click="startGame">再玩一次</button>
+                    </div>
+                </div>
+                
+                <div class="controls">
+                    <button @click="startGame" :disabled="gameRunning">
+                        {{ gameRunning ? '游戏中...' : '开始游戏' }}
+                    </button>
+                    <div id="score">分数: {{ score }}</div>
+                </div>
+                
+                <div class="instructions">
+                    <p>使用键盘方向键控制蛇的移动方向</p>
+                    <p>吃到食物可以增加分数和蛇的长度</p>
+                    <p>撞到墙壁或自己的身体游戏结束</p>
+                </div>
+                
+                <div class="high-scores" v-if="highScores.length > 0">
+                    <h3>高分榜</h3>
+                    <div v-for="(item, index) in highScores" :key="index" class="score-item">
+                        <span>{{ index + 1 }}. {{ item.score }}分</span>
+                        <span>{{ new Date(item.date).toLocaleDateString() }}</span>
+                    </div>
+                </div>
+            `
+        };
+        
+        createApp(App).mount('#app');
+    </script>
+</body>
+</html>
